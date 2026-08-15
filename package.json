@@ -1,0 +1,22 @@
+{
+  "name": "ppi-metric-estimator",
+  "version": "0.1.0",
+  "description": "Prediction-powered inference: unbiased metrics from many judge labels plus a few human ones, with the sampling design carried as data and non-probability designs refused.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "keywords": ["evaluation", "llm-judge", "statistics", "confidence-interval", "sampling", "estimator"],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/nradawg/ppi-metric-estimator.git" },
+  "engines": { "node": ">=18" },
+  "devDependencies": { "@types/node": "^26.1.2", "typescript": "^5.5.0", "vitest": "^2.0.0" }
+}
