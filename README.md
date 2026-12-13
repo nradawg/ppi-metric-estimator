@@ -159,6 +159,55 @@ The classic estimator puts full weight on the judge. If the judge is uncorrelate
 
 The default critical value comes from Student's t, not the normal. At 20 gold labels the normal quantile is 1.960 where the honest one is 2.093, a seven percent understatement of the width in the direction of looking more settled than the evidence allows. Gold budgets in evaluation work are small, so the wide tail is the consistent default. Pass `quantile: 'normal'` if you want the other one.
 
+## Before the labels exist: plan, then draw
+
+Everything above assumes a gold set already came back. The two decisions that determine whether it is any good are made earlier: how many labels to buy and where to spend them, and how the items actually get picked. Both are one call.
+
+```ts
+import { drawSample, estimateMetric, planLabels } from 'ppi-metric-estimator';
+
+// 1. A small pilot, drawn rather than picked. The seed is the audit trail.
+const pilot = drawSample({ frame, design: { kind: 'srswor', sampleSize: 200 }, seed: 1 });
+const pilotGold = await sendToAnnotators(pilot.ids);
+
+// 2. How many labels for a pass rate within two points either way, and where do they go?
+const plan = planLabels({
+  frame,
+  pilot: { gold: pilotGold, design: pilot.design },
+  targetHalfWidth: 0.02,      // or: budget: 500
+});
+plan.totalLabels;             // 566
+plan.design;                  // { kind: 'stratified', sampleSizes: { 'pass-sure': 254, 'fail-unsure': 60, ... } }
+plan.proportionalHalfWidth;   // 0.0221: what the same 566 would give spread evenly
+
+// 3. Draw that design, label it, estimate.
+const sample = drawSample({ frame, design: plan.design, seed: 2 });
+const gold = await sendToAnnotators(sample.ids);
+estimateMetric({ frame, gold, design: sample.design });
+```
+
+`examples/plan-draw-estimate.mjs` runs this end to end on a synthetic frame of 5000 traces and prints the numbers quoted here.
+
+### `drawSample` is the randomizer the refusals tell you to use
+
+It draws from exactly the design you declare, `srswor`, `stratified`, or `poisson`, with a seeded generator, so the same frame and seed give the same ids on any machine. A design the estimator would refuse is refused here, with the same message, before any annotator time is spent on it. The design it returns has `drawn` filled in, which turns the nonresponse check from skipped into exact: if 566 ids went out and 565 labels came back, `estimateMetric` stops and says so.
+
+### `planLabels` puts the labels where the judge is erratic
+
+The pilot shows how much `gold - judge` varies inside each stratum. The variance of the final estimate is
+
+```
+sum over strata of (N_h / N)^2 * S_h^2 * (1 / n_h - 1 / N_h)
+```
+
+and it is minimised by sampling each stratum in proportion to its size times that spread. A stratum where the judge is nearly always right needs few labels however large it is. A stratum where it is a coin flip needs many. That is the instinct behind "label the flagged ones", made exact, and with every stratum still sampled at a known positive rate.
+
+On the frame the tests use, a 550 label budget goes 200 to flagged and 350 to clean, for an expected standard error of 0.01196. The test suite checks that split against every other way of dividing 550 labels, and checks that the half width the plan predicts is the one the estimator reports over 300 fresh draws.
+
+The allocation is built one label at a time, each going to the stratum where it removes the most variance. For this objective that is exactly optimal in whole numbers, so nothing is rounded afterwards and no stratum is ever asked for more items than it holds. Every stratum gets at least `minPerStratum` labels (default 2), because a stratum with none has inclusion probability zero.
+
+Give `targetHalfWidth` or `budget`, not both. With both, one would have to be ignored without saying so.
+
 ## Known limitations
 
 **The interval is a normal or t approximation, not an exact one.** It relies on a central limit theorem over the number of *influential* observations, not the label count. If the correction is carried by a handful of rare items with small inclusion probabilities, coverage degrades even when the label count looks comfortable. An early version of the test suite had 400 labels, a well behaved standard error, and 92 percent coverage at the nominal 95, purely because only about four items carrying a weight of 14 were doing the work. Check `effectiveGoldLabels`, and design the allocation so no small group of items dominates.
@@ -173,14 +222,19 @@ The default critical value comes from Student's t, not the normal. At 20 gold la
 
 **Poisson variance is the standard Horvitz Thompson estimator, which assumes independent selection across items.** If your sampler drew without replacement in a way you approximated as Poisson, the reported variance is conservative rather than wrong.
 
+**A plan is only as good as its pilot.** `planLabels` takes the spread of the judge error in each stratum from the pilot labels and treats it as known. A stratum where a thin pilot happened to see no disagreement gets only the floor, and the expected half width is a forecast, not a guarantee. The pilot has to be a `srswor` or `stratified` sample with at least two labels in every stratum.
+
+**The planned sample is a fresh draw, not a top-up.** The sizes in the plan depend on the pilot labels, so appending the pilot to the new sample is not the design `drawSample` drew. A label is a fixed property of its item, though, so when the fresh draw lands on an item the pilot already labeled, reuse that label rather than buying it twice.
+
 **One metric per call, and no ratio metrics.** The target is a population mean of a per-item value. Accuracy, pass rate, and mean score fit. A ratio of two estimated totals, or a metric defined only over a judge-selected subpopulation, does not.
 
 ## Test
 
 ```bash
 npm install
-npm test   # 90 tests: refusals, positivity, the design audit, unbiasedness under
-           # repeated sampling, and the naive estimator failing on the same data
+npm test   # 101 tests: refusals, positivity, the design audit, unbiasedness under
+           # repeated sampling, the naive estimator failing on the same data, and
+           # the label planner checked against brute force and against fresh draws
 ```
 
 The adversarial tests run the four line implementation over the same frames and assert that it misses. `test/estimate.test.ts` includes a 500 replication Monte Carlo showing this estimator unbiased and covering at the stated rate under a judge-dependent Poisson design, while the naive one is biased by nine points and covers zero times out of 500.
