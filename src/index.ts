@@ -68,6 +68,16 @@ export {
 export { estimateMetric, judgeMeanOf, type PpiDiagnostics, type PpiEstimate, type PpiRequest } from './estimate.js';
 
 export {
+  drawSample,
+  planLabels,
+  type DrawRequest,
+  type DrawnSample,
+  type LabelPlan,
+  type PlanRequest,
+  type PlannedStratum,
+} from './plan.js';
+
+export {
   criticalValue,
   inverseNormalCdf,
   studentTCdf,
